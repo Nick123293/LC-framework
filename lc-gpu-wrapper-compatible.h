@@ -425,7 +425,31 @@ static inline __device__ void g2s(void* const __restrict__ destination, const vo
   }
 }
 
-#include "include/chunk_topk.h"
+static __device__ __forceinline__ void d_insert_chunk_topk(const long long chunk_id, const unsigned short candidate_size, const unsigned long long candidate_chain,
+const unsigned int topk, unsigned short* const __restrict__ chunk_topks, unsigned long long* const __restrict__ chain_ids)
+{
+  const size_t base = static_cast<size_t>(chunk_id) * static_cast<size_t>(topk);
+  int insertion_rank=topk;
+  for(int rank=0; rank<topk; ++rank){
+    const unsigned short existing_size=chunk_topks[base+rank];
+    const unsigned long long existing_chain=chain_ids[base+rank];
+    if(candidate_size < existing_size || candidate_size==existing_size && candidate_chain < existing_chain)
+    { //insert pipeline if it has smaller size or same size with less pipelines
+      insertion_rank=rank;
+      break;
+    }
+  }
+  if (insertion_rank==topk){ //result is not in topk, don't add it
+    return;
+  }
+  for(int rank=topk-1; rank>insertion_rank; --rank){ //Move the entries below what we just inserted down one
+    chunk_topks[base+rank]=chunk_topks[base+rank-1];
+    chain_ids[base+rank]=chain_ids[base+rank-1];
+  }
+  chunk_topks[base + insertion_rank] = candidate_size; //Insert our new compressed_bytes value and chain_id
+  chain_ids[base + insertion_rank] = candidate_chain;
+
+}
 
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ == 800)
 static __global__ __launch_bounds__(TPB, 3)
@@ -547,7 +571,9 @@ void d_get_chunk_topk_best_CR(const unsigned long long chain, const byte* const 
     }
     __syncthreads();
     if (!good || (csize >= osize)) csize = osize;
-    d_insert_chunk_topk(chunk_id, static_cast<unsigned short>(csize), chain, topk, d_chunk_topks, d_chain_ids);
+    if(tid==0){
+      d_insert_chunk_topk(chunk_id, static_cast<unsigned short>(csize), chain, topk, d_chunk_topks, d_chain_ids);
+    }
   } while (true);
 }
 
