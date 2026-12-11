@@ -98,7 +98,6 @@ int launch_device_CR_topk_chunk_best(byte* d_input, unsigned long long insize, i
       d_chunk_topks,
       d_chain_ids
     );
-    cudaDeviceSynchronize();
     CheckCuda(__LINE__);
     carrypos=0;
     do{
